@@ -807,6 +807,7 @@ def parse_args(argv: list[str] | None = None, *, platform: str | None = None) ->
     parser = argparse.ArgumentParser(description=__doc__)
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--app-bundle", dest="app_bundle", action="store_true", help="Run the static macOS GPUI app bundle")
+    mode.add_argument("--linux-bundle", action="store_true", help="Launch the installed Linux GPUI bundle")
     mode.add_argument("--hot-reload", dest="app_bundle", action="store_false", help="Run the development host with hot reload")
     parser.set_defaults(app_bundle=(platform if platform is not None else sys.platform) == "darwin")
     parser.add_argument("--ui-port", type=int, help="Hot-reload development port; defaults to an unused local port")
@@ -815,7 +816,9 @@ def parse_args(argv: list[str] | None = None, *, platform: str | None = None) ->
                         help="Issue an additional 10-minute pairing credential for reference UI testing")
     parser.add_argument("--entry", default="t3ui/App.tsx", help="NSH entry module")
     args = parser.parse_args(argv)
-    if args.ui_port is not None and args.app_bundle:
+    if args.linux_bundle and (platform or sys.platform) != "linux":
+        parser.error("--linux-bundle requires Linux")
+    if args.ui_port is not None and (args.app_bundle or args.linux_bundle):
         parser.error("--ui-port requires --hot-reload")
     return args
 
@@ -825,7 +828,17 @@ def main() -> int:
     if not args.data_name or args.data_name in {".", "..", "bootstrap"} or Path(args.data_name).name != args.data_name:
         raise RuntimeError("Invalid app data directory name")
     node, nsh = shutil.which("node"), shutil.which("nsh")
-    if not nsh or not SERVER_ENTRY.is_file():
+    linux_host = ROOT / "nsh-gpui-host"
+    linux_ui = ROOT / "ui" / "bundle.nshc"
+    if args.linux_bundle:
+        for binary in (linux_host, SERVER_ENTRY):
+            if not binary.is_file() or not os.access(binary, os.X_OK):
+                raise RuntimeError(f"Missing Linux executable: {binary}")
+        if not linux_ui.is_file():
+            raise RuntimeError("Missing Linux UI bundle")
+        if not (os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY")):
+            raise RuntimeError("R3 Code needs an X11 or Wayland session")
+    elif not nsh or not SERVER_ENTRY.is_file():
         raise RuntimeError("This development launch needs NSH and a built R3 Rust server")
 
     private_directory(APP_HOME)
@@ -863,7 +876,7 @@ def main() -> int:
     try:
         reference_token_path.unlink(missing_ok=True)  # discard stale launcher credentials under the lock
         port = persistent_server_port(data_dir)
-        ui_port = None if args.app_bundle else args.ui_port if args.ui_port is not None else available_port()
+        ui_port = None if args.app_bundle or args.linux_bundle else args.ui_port if args.ui_port is not None else available_port()
         if ui_port is not None and (not 0 < ui_port < 65536 or ui_port == port):
             raise RuntimeError("Invalid NSH development port")
         assert_port_free(port)
@@ -949,7 +962,9 @@ def main() -> int:
                 env["T3GPUI_NO_WINDOW_RESTORE"] = "1"
         if themes and themes.meta:
             env[BUILT_ENV] = json.dumps(themes.meta)
-        if bundled_app:
+        if args.linux_bundle:
+            command = [str(linux_host), "--bundle", str(linux_ui), "--window-size", "1280x800"]
+        elif bundled_app:
             binary, code_bundle = bundled_app
             command = [str(binary), "--bundle", str(code_bundle), "--window-size", "1280x800"]
         else:

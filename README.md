@@ -46,3 +46,23 @@ The [R3 privacy policy draft](R3_PRIVACY_POLICY_DRAFT.md) is not yet a published
 The development launcher keeps pairing links out of console output. For a separate reference browser session, explicitly pass `--reference-ui` to `tools/run_local.py`. The additional pairing credential expires after ten minutes and its file is removed on normal shutdown. This change does not revoke previously issued credentials.
 
 For development speech recognition, use the bundled module or explicitly set `T3_SPEECH_MODULE` to a trusted module URL. The launcher no longer selects JavaScript from a neighboring T3 checkout.
+
+## CachyOS Linux preview (x86-64)
+
+Install the system libraries and a Vulkan driver for your GPU, then install the Homebrew formula.
+
+```sh
+sudo pacman -S --needed python git webkit2gtk-4.1 gst-plugins-base libxkbcommon-x11 vulkan-icd-loader
+brew install hhdtc/tap/r3code
+r3code
+```
+
+Run as your desktop user. The launcher supervises the local Rust backend and stores state under
+`~/.t3codegpui`. Install and sign in to your chosen agent CLI separately. This preview uses the
+stock NSH 0.4.0 Linux GPUI host and a static UI bundle. macOS-only integrations, live theme
+rebuilds and features requiring the patched Apple host are unavailable.
+
+To build the archive from this branch, install Rust per `rust-toolchain.toml`, a C toolchain,
+binutils, curl, tar and gzip. Run `tools/package_linux.sh` from the checkout. The script verifies
+the NSH archive before building and uses the Cargo lockfile. The preview uses the stripped
+development-profile server. No compiler or NSH CLI is needed at runtime.

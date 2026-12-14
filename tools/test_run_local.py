@@ -34,6 +34,12 @@ class LocalLaunchOptionsTest(unittest.TestCase):
         self.assertFalse(options.app_bundle)
         self.assertEqual(options.ui_port, 8792)
 
+    def test_linux_bundle_is_static_and_linux_only(self):
+        self.assertTrue(parse_args(["--linux-bundle"], platform="linux").linux_bundle)
+        for platform, extra in [("darwin", []), ("linux", ["--hot-reload"]), ("linux", ["--ui-port", "8792"])]:
+            with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+                parse_args(["--linux-bundle", *extra], platform=platform)
+
     def test_non_macos_keeps_development_host_default(self):
         self.assertFalse(parse_args([], platform="linux").app_bundle)
 

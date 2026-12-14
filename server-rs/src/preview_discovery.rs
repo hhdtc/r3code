@@ -421,7 +421,7 @@ fn owned_listeners(roots: &[(u32, String, String)]) -> Vec<Value> {
                 .strip_prefix("socket:[")
                 .and_then(|s| s.strip_suffix(']'))
             {
-                sockets.insert(inode.to_owned(), (*pid, Some(owner.clone()), None));
+                sockets.insert(inode.to_owned(), (*pid, Some(owner.clone())));
             }
         }
     }
@@ -454,7 +454,7 @@ fn owned_listeners(roots: &[(u32, String, String)]) -> Vec<Value> {
             if port == 0 {
                 continue;
             }
-            let candidate = sockets.get(fields[9]).and_then(|(pid, term_owner, _)| {
+            let candidate = sockets.get(fields[9]).and_then(|(pid, term_owner)| {
                 let name=fs::read_to_string(format!("/proc/{pid}/comm")).ok().map(|s|s.trim().to_owned()).filter(|s|!s.is_empty());
                 if let Some((thread, terminal)) = term_owner {
                     Some(json!({"host":"localhost","port":port,"url":format!("http://localhost:{port}"),"processName":name,"pid":pid,"terminal":{"threadId":thread,"terminalId":terminal},"agent":null}))
