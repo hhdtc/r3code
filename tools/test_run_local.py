@@ -507,8 +507,6 @@ class CliEnvironmentTest(unittest.TestCase):
         self.assertEqual(cli_environment("server", "rust", ["/usr/bin/node", "/x/wrapper.mjs"], "/usr/bin/node", Path("/data/server")), {})
 
 
-if __name__ == "__main__":
-    unittest.main()
 
 
 class DesktopShellAndLinksTest(unittest.TestCase):
@@ -547,6 +545,56 @@ class DesktopShellAndLinksTest(unittest.TestCase):
         doc = link_handlers("")["CFBundleDocumentTypes"][0]
         self.assertEqual(doc["LSHandlerRank"], "Alternate")
         self.assertEqual(doc["CFBundleTypeExtensions"], ["html", "htm", "xhtml"])
+
+
+
+class CredentialProtectionTest(unittest.TestCase):
+    def test_reference_pairing_requires_opt_in(self):
+        self.assertFalse(parse_args([]).reference_ui)
+        self.assertTrue(parse_args(["--reference-ui"]).reference_ui)
+
+    def test_rejected_file_is_unchanged(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "reference-token"
+            path.write_text("original")
+            path.chmod(0o644)
+            with self.assertRaises(RuntimeError):
+                write_reference_token_file(path, "replacement")
+            self.assertEqual(path.read_text(), "original")
+
+    def test_bootstrap_rejects_shared_inode(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "bootstrap.json"
+            write_bootstrap_file(path, "ws://localhost", "first")
+            other = path.with_name("other")
+            other.hardlink_to(path)
+            with self.assertRaises(RuntimeError):
+                write_bootstrap_file(path, "ws://localhost", "second", overwrite=True)
+            self.assertEqual(json.loads(other.read_text())["token"], "first")
+
+    def test_pairing_failure_keeps_cli_output_private(self):
+        from unittest.mock import patch
+        failure = subprocess.CompletedProcess([], 1, stderr="private diagnostic")
+        with patch("tools.run_local.subprocess.run", return_value=failure) as run:
+            with self.assertRaises(RuntimeError) as error:
+                mint_reference_pairing_token(None, ROOT)
+            self.assertNotIn("private diagnostic", str(error.exception))
+            args = run.call_args.args[0]
+            self.assertEqual(args[args.index("--ttl") + 1], "10m")
+
+    def test_startup_consumes_pairing_url_without_logging_it(self):
+        from unittest.mock import patch
+        from tools import run_local
+        with tempfile.TemporaryDirectory() as directory, patch.object(run_local.subprocess, "Popen") as spawn:
+            child = spawn.return_value
+            child.poll.return_value = None
+            child.stdout = io.StringIO("Server listening at http://127.0.0.1:1234\n"
+                                       "Pairing URL: http://127.0.0.1:1234/#token=fixture\n")
+            output = io.StringIO()
+            with contextlib.redirect_stdout(output), contextlib.redirect_stderr(output):
+                _, _, token = run_local.start_server(None, Path(directory), 1234, ["mock-server"])
+            self.assertEqual(token, "fixture")
+            self.assertEqual(output.getvalue(), "")
 
 
 if __name__ == "__main__":

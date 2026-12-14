@@ -40,3 +40,9 @@ R3 Code builds on T3 Code, created by **T3 Tools Inc. and its contributors**. Up
 R3 Code is licensed component by component. Original code whose rights are held by Jason Kneen is offered under the [GNU Affero General Public License, version 3 only](LICENSE) (AGPL-3.0-only). Material derived from T3 Code in content or format — generated settings and theme data, the wire contracts, the localisation catalogs and the upstream icon sets — keeps its upstream MIT license and is listed path by path in [COMPONENT-LICENSES.md](COMPONENT-LICENSES.md). Vendored code and dependencies retain their own licenses and notices. [LICENSING.md](LICENSING.md) states the rules and the remaining review work; the app's license viewer separates R3, T3 Code and dependency notices.
 
 The [R3 privacy policy draft](R3_PRIVACY_POLICY_DRAFT.md) is not yet a published policy. [T3 Code's privacy policy](https://t3.codes/privacy-policy) is separate and applies according to its own terms.
+
+### Local development credentials
+
+The development launcher keeps pairing links out of console output. For a separate reference browser session, explicitly pass `--reference-ui` to `tools/run_local.py`. The additional pairing credential expires after ten minutes and its file is removed on normal shutdown. This change does not revoke previously issued credentials.
+
+For development speech recognition, use the bundled module or explicitly set `T3_SPEECH_MODULE` to a trusted module URL. The launcher no longer selects JavaScript from a neighboring T3 checkout.

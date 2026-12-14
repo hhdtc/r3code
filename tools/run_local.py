@@ -69,12 +69,19 @@ def private_directory(path: Path) -> None:
 
 
 def open_private_file(path: Path, flags: int):
-    fd = os.open(path, flags | getattr(os, "O_NOFOLLOW", 0), 0o600)
-    info = os.fstat(fd)
-    if not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid() or info.st_mode & 0o077:
+    # Validate the opened inode before modifying any existing contents.
+    fd = os.open(path, (flags & ~os.O_TRUNC) | os.O_NOFOLLOW | os.O_NONBLOCK, 0o600)
+    try:
+        info = os.fstat(fd)
+        if (not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid()
+                or info.st_nlink != 1 or info.st_mode & 0o077):
+            raise RuntimeError("An app-owned file is not private")
+        if flags & os.O_TRUNC:
+            os.ftruncate(fd, 0)
+        return fd
+    except BaseException:
         os.close(fd)
-        raise RuntimeError("An app-owned file is not private")
-    return fd
+        raise
 
 
 def write_bootstrap_file(path: Path, endpoint: str, token: str, *, overwrite: bool = False) -> None:
@@ -243,10 +250,6 @@ def start_server(node: str | None, data_dir: Path, port: int, server_command: li
         apply_login_shell_environment(env, LOGIN_SHELL_ENV)
     # The app owns this state directory. Never inherit a development auth token.
     env.pop("T3CODE_DEV_AUTH_TOKEN", None)
-    if not env.get("T3_SPEECH_MODULE"):
-        speech_entry = ROOT.parent / "T3code/apps/server/node_modules/transcribe-cpp/dist/index.js"
-        if speech_entry.is_file():
-            env["T3_SPEECH_MODULE"] = speech_entry.resolve().as_uri()
     # Desktop browser bridge (tools/desktop_browser_bridge.py): the server's browser drives the app's native tabs
     # over two extra fds named in a bootstrap envelope, as DesktopBackendManager spawns it.
     extra_args, pass_fds = [], ()
@@ -272,13 +275,9 @@ def start_server(node: str | None, data_dir: Path, port: int, server_command: li
     def read_output():
         assert child.stdout is not None
         for line in child.stdout:
-            if line.startswith(("Connection string: ", "Token: ", "Server listening at ")):
+            # Pairing URLs contain the native app's credential. Keep them off stdout.
+            if line.startswith(("Connection string: ", "Token: ", "Server listening at ", "Pairing URL: ")):
                 lines.put(line.strip())
-            elif line.startswith("Pairing URL: "):
-                lines.put(line.strip())
-                # The same server serves the original web UI: open this in a
-                # browser to compare it with the native window side by side.
-                print("Reference web UI: " + line.partition(": ")[2].strip(), flush=True)
 
     threading.Thread(target=read_output, daemon=True).start()
     try:
@@ -329,16 +328,16 @@ def mint_reference_pairing_token(node: str | None, data_dir: Path, server_comman
     env = server_environment(os.environ, data_dir)
     done = subprocess.run(
         [*(server_command or [str(SERVER_ENTRY)]), "auth", "pairing", "create",
-         "--base-dir", str(data_dir), "--ttl", "30d", "--label", "reference-ui", "--json"],
+         "--base-dir", str(data_dir), "--ttl", "10m", "--label", "reference-ui", "--json"],
         cwd=ROOT, env=env, capture_output=True, text=True,
     )
     if done.returncode != 0:
-        raise RuntimeError(f"Could not mint a reference pairing token: {done.stderr.strip()}")
+        raise RuntimeError("Could not mint a reference pairing token")
     try:
         payload = json.loads(done.stdout)
         credential = payload["credential"]
-    except (ValueError, KeyError) as exc:
-        raise RuntimeError("The minted pairing token response was not in the expected shape") from exc
+    except (ValueError, KeyError, TypeError):
+        raise RuntimeError("The minted pairing token response was not in the expected shape") from None
     if not isinstance(credential, str) or not credential:
         raise RuntimeError("The minted pairing token response had an empty credential")
     return credential
@@ -812,6 +811,8 @@ def parse_args(argv: list[str] | None = None, *, platform: str | None = None) ->
     parser.set_defaults(app_bundle=(platform if platform is not None else sys.platform) == "darwin")
     parser.add_argument("--ui-port", type=int, help="Hot-reload development port; defaults to an unused local port")
     parser.add_argument("--data-name", default="server", help="App-owned server data directory name")
+    parser.add_argument("--reference-ui", action="store_true",
+                        help="Issue an additional 10-minute pairing credential for reference UI testing")
     parser.add_argument("--entry", default="t3ui/App.tsx", help="NSH entry module")
     args = parser.parse_args(argv)
     if args.ui_port is not None and args.app_bundle:
@@ -860,6 +861,7 @@ def main() -> int:
     for sig in (signal.SIGTERM, signal.SIGHUP):
         previous_handlers[sig] = signal.signal(sig, terminate)
     try:
+        reference_token_path.unlink(missing_ok=True)  # discard stale launcher credentials under the lock
         port = persistent_server_port(data_dir)
         ui_port = None if args.app_bundle else args.ui_port if args.ui_port is not None else available_port()
         if ui_port is not None and (not 0 < ui_port < 65536 or ui_port == port):
@@ -928,9 +930,8 @@ def main() -> int:
             exposure_files.write_state(server_exposure.resolve_state(exposure, port, server_exposure.interface_addresses(), server_exposure.tailscale_status()), result)
         publish_exposure()
         (bootstrap_dir / "relaunch-request.json").unlink(missing_ok=True)  # a stale request must not loop a fresh launch
-        # A fresh, independent credential every launcher start: never the native app's own
-        # bootstrap token, and never reused past this process (a restart mints another one).
-        write_reference_token_file(reference_token_path, mint_reference_pairing_token(node, data_dir, server_command))
+        if args.reference_ui:
+            write_reference_token_file(reference_token_path, mint_reference_pairing_token(node, data_dir, server_command))
         env = os.environ.copy()
         env["T3GPUI_BOOTSTRAP_FILE"] = str(bootstrap_path)
         env["T3GPUI_LAUNCHER_HANDLES_RELAUNCH"] = "1"
@@ -1073,7 +1074,10 @@ def main() -> int:
         if supervisor is not None:
             supervisor.stop()
         try:
-            bootstrap_path.unlink(missing_ok=True)
+            try:
+                bootstrap_path.unlink(missing_ok=True)
+            finally:
+                reference_token_path.unlink(missing_ok=True)
         finally:
             os.close(lock_fd)
             for sig, handler in previous_handlers.items():
