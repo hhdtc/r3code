@@ -272,7 +272,9 @@ export function CodexManagedSetup(props: {
         </CodexWelcomeCard>
       </View>;
   }
-  return () => preparing() ? <View testID="Codex setup"><Row divider={props.divider === true} title="ChatGPT account" description="Preparing sign-in." /></View> : <View testID="Codex setup">
+  return () => preparing() ? <View testID="Codex setup"><Row divider={props.divider === true} title="ChatGPT account" description={props.provider?.setup.canAuthenticate === null ? "Run `codex login` in your terminal and use your local Codex account." : "Preparing sign-in."}
+    control={props.provider?.setup.canAuthenticate === null && props.allowExistingCli !== false
+      ? <PillButton label="Use existing CLI" disabled={props.readOnly || props.existingCliDisabled === true} onPress={() => props.onModeChange("existing")}><ButtonText>Use existing CLI</ButtonText></PillButton> : null} /></View> : <View testID="Codex setup">
     {pickerOpen() ? <ChatGptAccountPicker methods={auth()?.methods ?? []} onClose={() => pickerOpen.set(false)} disabled={unavailable() || busy()} canRemove={!props.readOnly} error={error()}
       onRemove={(methodId) => { void run(() => props.api.setup.removeAuthMethod(props.instanceId, methodId)).then((state) => { if (state) auth.set(state); }); }}
       onSelect={(methodId) => { pickerOpen.set(false); void setup((auth()?.methods ?? []).some((method) => method.id === methodId) ? methodId : "chatgpt-change-account"); }} /> : null}

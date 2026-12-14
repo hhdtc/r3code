@@ -213,7 +213,7 @@ function AgentsSection() {
       {codexSetupProvider() ? <OnboardingCodexSetup instanceId={codexSetupProvider()!.instanceId}
         readOnly={sessionScopeState("providers:manage") === "denied"} existingCliDisabled={sessionScopeState(TERMINAL_OPERATE_SCOPE) === "denied"}
         onUseCliChange={(useCli) => { const provider = codexSetupProvider(); if (useCli && provider) openAgentTerminal(provider); }} /> : null}
-      {agentTerminalSession() ? <AgentInstallTerminal onClose={() => { closeAgentTerminal(); void refreshProviderStatuses().catch(() => undefined); }} /> : null}
+      {agentTerminalSession() ? <AgentInstallTerminal onClose={() => { closeAgentTerminal(); void refreshProviderStatuses({ fresh: true }).catch(() => undefined); }} /> : null}
     </Section>
   );
 }

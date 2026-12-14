@@ -6,6 +6,7 @@ import "./App";
 const SEEDS: Record<string, () => Promise<unknown>> = {
   ready: () => import("./FirstRunSeedReady"),
   noAgent: () => import("./FirstRunSeedNoAgent"),
+  codexManaged: () => import("./FirstRunSeedCodexManaged"),
   used: () => import("./FirstRunSeedUsed"),
   import: () => import("./FirstRunSeedImport"),
 };

@@ -2682,6 +2682,9 @@ export function refreshProviderStatuses(options: { instanceId?: string; fresh?: 
     if (!Array.isArray(value?.providers)) throw new Error("The environment returned an invalid provider list");
     const providers = value.providers.map(providerFromValue);
     if (providers.some((provider) => !provider)) throw new Error("The environment returned an invalid provider list");
+    // R3 returns the refreshed snapshot directly without a separate stream event.
+    // An instance-specific reply may omit the other providers.
+    if (options.fresh && !options.instanceId) handleConfigEvent({ type: "providerStatuses", payload: { providers: value.providers } });
     return providers.filter((provider): provider is ProviderStatus => provider !== null);
   });
 }

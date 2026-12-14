@@ -4,7 +4,7 @@ seedServer({
   fresh: true,
   providers: [
     provider("claudeAgent", "claudeAgent", "Claude"),
-    provider("codex", "codex", "Codex", { auth: { status: "unauthenticated" } }),
+    provider("codex", "codex", "Codex", { auth: { status: "unauthenticated" }, setup: { canAuthenticate: true, canInstall: true } }),
     provider("opencode", "opencode", "OpenCode", { enabled: false, status: "disabled" }),
   ],
 });

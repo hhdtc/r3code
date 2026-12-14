@@ -91,3 +91,20 @@ test("Set up on Codex opens its welcome card with the ChatGPT and CLI choices, a
   await app.press("label:Set up: Codex");
   await app.waitUntil(() => !app.shows("id:Codex welcome card"));
 });
+
+test("Codex without a managed sign-in capability offers a CLI check instead of a disabled browser prompt", async () => {
+  const app = await open("./FirstRunFixture.tsx", { storage: { firstRunScenario: "noAgent" }, width: 1280, height: 800 });
+  await app.waitFor("label:Set up: Codex");
+  await app.press("label:Set up: Codex");
+  await app.waitFor("label:Check connection");
+  await expect(app.shows("label:Open sign-in page")).toBe(false);
+  await expect(app.texts()).not.toContain("Complete sign-in in your browser.");
+});
+
+test("a saved managed Codex instance can switch back when the server lacks browser setup", async () => {
+  const app = await open("./FirstRunFixture.tsx", { storage: { firstRunScenario: "codexManaged" }, width: 1280, height: 800 });
+  await app.waitFor("label:Set up: Codex");
+  await app.press("label:Set up: Codex");
+  await app.waitFor("label:Use existing CLI");
+  await expect(app.shows("label:Open sign-in page")).toBe(false);
+});

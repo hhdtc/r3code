@@ -415,7 +415,12 @@ export function ProviderEditor(props: CardCommon & { environmentLabel: string; s
         {antigravity() && props.readOnly ? <Row title="Setup unavailable" description="Provider setup is read-only." /> : null}
         {antigravity() && !props.readOnly && props.live === undefined ? <Row title="Update required" description="Update this environment to manage Antigravity." /> : null}
         {codexManaged() ? <CodexManagedSetup divider={false} api={props.api} instanceId={props.row.instanceId} provider={props.live} enabled={enabled()} readOnly={props.readOnly}
-          onModeChange={(mode) => void set({ ...instance(), enabled: true, config: { ...((instance().config as Record<string, unknown> | undefined) ?? {}), enabled: true, setupMode: mode } })} /> : null}
+          onModeChange={(mode) => {
+            const id = props.row.instanceId;
+            void set({ ...instance(), enabled: true, config: { ...((instance().config as Record<string, unknown> | undefined) ?? {}), enabled: true, setupMode: mode } })
+              .then(() => props.api.refreshInstance(id))
+              .catch(() => showToast({ type: "error", title: "Could not refresh Codex", description: "Check your CLI and refresh the provider." }));
+          }} /> : null}
         {showRuntime() ? <ProviderRuntime divider={antigravity()} api={props.api} instanceId={props.row.instanceId} provider={props.live as ProviderView} label={meta()?.label ?? props.row.driver} environmentLabel={props.environmentLabel}
           binaryPath={readConfigString(instance().config, "binaryPath")} enabled={enabled()} readOnly={props.readOnly} /> : null}
         {showAuth() ? <ProviderAuthentication divider={showRuntime() || antigravity()} api={props.api} instanceId={props.row.instanceId} provider={props.live as ProviderView} environmentLabel={props.environmentLabel} readOnly={props.readOnly} /> : null}
