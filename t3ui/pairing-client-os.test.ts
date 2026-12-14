@@ -1,8 +1,8 @@
 import { expect, test } from "nsh/test";
-import { clientOsName } from "./backend/auth";
+import { appendClientSocketParams } from "./backend/auth";
 
-test("pairing sends the client OS the reference's names use", () => {
-  expect(clientOsName("macos")).toBe("macOS");
-  expect(clientOsName("linux")).toBe("Linux");
-  expect(clientOsName("ios")).toBe(null);
+test("the socket handshake only advertises protocol capabilities", () => {
+  const url = new URL("wss://example.org");
+  appendClientSocketParams(url);
+  expect([...url.searchParams.keys()].sort()).toEqual(["clientCapabilities", "frameParts", "orchestrationProtocol"]);
 });

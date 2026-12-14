@@ -21,7 +21,6 @@ test("subscriptions, pull request polling and background reports are not tracked
   expect(shouldTrackRpcAck("orchestration.subscribeShell")).toBe(false);
   expect(shouldTrackRpcAck("pullRequests.list")).toBe(false);
   expect(shouldTrackRpcAck("server.getUsageSummary")).toBe(false);
-  expect(shouldTrackRpcAck("server.reportClientActivity")).toBe(false);
   expect(shouldTrackRpcAck("sourceControl.signInWait")).toBe(false);
   expect(shouldTrackRpcAck("server.getConfig")).toBe(true);
 });

@@ -507,8 +507,6 @@ class CliEnvironmentTest(unittest.TestCase):
         self.assertEqual(cli_environment("server", "rust", ["/usr/bin/node", "/x/wrapper.mjs"], "/usr/bin/node", Path("/data/server")), {})
 
 
-if __name__ == "__main__":
-    unittest.main()
 
 
 class DesktopShellAndLinksTest(unittest.TestCase):
@@ -549,56 +547,54 @@ class DesktopShellAndLinksTest(unittest.TestCase):
         self.assertEqual(doc["CFBundleTypeExtensions"], ["html", "htm", "xhtml"])
 
 
-class HostPidTest(unittest.TestCase):
-    """host_pid: the pid telemetry's electronPid should carry (run_local.py:1004-1011's fix -- os.getpid() was
-    always the launcher script's own pid, never the window host's)."""
 
-    def test_direct_launch_uses_the_apps_own_pid(self):
-        from tools.run_local import host_pid
-        app = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(5)"])
-        try:
-            self.assertEqual(host_pid(app, None), app.pid)
-        finally:
-            app.kill()
-            app.wait()
+class CredentialProtectionTest(unittest.TestCase):
+    def test_reference_pairing_requires_opt_in(self):
+        self.assertFalse(parse_args([]).reference_ui)
+        self.assertTrue(parse_args(["--reference-ui"]).reference_ui)
 
-    def test_open_launch_resolves_to_the_actual_host_binary_not_open(self):
-        # A real compiled binary, not a shebang script: a script re-execs through its interpreter, so `ps`/
-        # `pgrep` see the interpreter's path (e.g. "/bin/sh ...") as argv[0], not the script's own path -- which
-        # would make this test pass for the wrong reason. `host_running`/`stop_app` (and now `host_pid`) only
-        # ever match against a real host binary's own path, same as this fixture.
-        from tools.run_local import host_pid
-        with tempfile.TemporaryDirectory() as temporary:
-            source = Path(temporary) / "fake-host.c"
-            source.write_text("#include <unistd.h>\nint main(void) { for (;;) sleep(1); }\n")
-            binary = Path(temporary) / "fake-host"
-            subprocess.run(["clang", "-O2", str(source), "-o", str(binary)], check=True)
-            host = subprocess.Popen([str(binary), "--marker-for-host-pid-test"])
-            opener = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(5)"])
-            try:
-                deadline = time.monotonic() + 5
-                found = None
-                while time.monotonic() < deadline:
-                    found = host_pid(opener, binary)
-                    if found is not None:
-                        break
-                    time.sleep(0.1)
-                self.assertEqual(found, host.pid)
-                self.assertNotEqual(found, opener.pid)
-            finally:
-                host.kill()
-                host.wait()
-                opener.kill()
-                opener.wait()
+    def test_rejected_file_is_unchanged(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "reference-token"
+            path.write_text("original")
+            path.chmod(0o644)
+            with self.assertRaises(RuntimeError):
+                write_reference_token_file(path, "replacement")
+            self.assertEqual(path.read_text(), "original")
 
-    def test_no_match_returns_none_instead_of_a_wrong_pid(self):
-        from tools.run_local import host_pid
-        app = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(5)"])
-        try:
-            self.assertIsNone(host_pid(app, Path("/no/such/binary-for-host-pid-test")))
-        finally:
-            app.kill()
-            app.wait()
+    def test_bootstrap_rejects_shared_inode(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "bootstrap.json"
+            write_bootstrap_file(path, "ws://localhost", "first")
+            other = path.with_name("other")
+            other.hardlink_to(path)
+            with self.assertRaises(RuntimeError):
+                write_bootstrap_file(path, "ws://localhost", "second", overwrite=True)
+            self.assertEqual(json.loads(other.read_text())["token"], "first")
+
+    def test_pairing_failure_keeps_cli_output_private(self):
+        from unittest.mock import patch
+        failure = subprocess.CompletedProcess([], 1, stderr="private diagnostic")
+        with patch("tools.run_local.subprocess.run", return_value=failure) as run:
+            with self.assertRaises(RuntimeError) as error:
+                mint_reference_pairing_token(None, ROOT)
+            self.assertNotIn("private diagnostic", str(error.exception))
+            args = run.call_args.args[0]
+            self.assertEqual(args[args.index("--ttl") + 1], "10m")
+
+    def test_startup_consumes_pairing_url_without_logging_it(self):
+        from unittest.mock import patch
+        from tools import run_local
+        with tempfile.TemporaryDirectory() as directory, patch.object(run_local.subprocess, "Popen") as spawn:
+            child = spawn.return_value
+            child.poll.return_value = None
+            child.stdout = io.StringIO("Server listening at http://127.0.0.1:1234\n"
+                                       "Pairing URL: http://127.0.0.1:1234/#token=fixture\n")
+            output = io.StringIO()
+            with contextlib.redirect_stdout(output), contextlib.redirect_stderr(output):
+                _, _, token = run_local.start_server(None, Path(directory), 1234, ["mock-server"])
+            self.assertEqual(token, "fixture")
+            self.assertEqual(output.getvalue(), "")
 
 
 if __name__ == "__main__":

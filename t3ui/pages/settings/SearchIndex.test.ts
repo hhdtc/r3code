@@ -16,7 +16,7 @@ test("the rows the pages draw from the scope are searchable and reveal their pag
 });
 
 test("cards and dialogs the pages draw whole are search targets too", () => {
-  expect(hitFor("OpenTelemetry")).toContain("/settings/diagnostics#telemetry-export");
+  expect(hitFor("OpenTelemetry")).not.toContain("/settings/diagnostics#telemetry-export");
   expect(hitFor("Device sources")).toContain("/settings/devices#device-sources");
   expect(hitFor("Worktree cleanup")).toContain("/settings/worktrees#storage-worktrees");
   expect(hitFor("Git fetch interval")).toContain("/settings/maintenance#git-fetch-interval");

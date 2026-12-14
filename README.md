@@ -2,6 +2,14 @@
 
 R3 Code is a native macOS client for agent-assisted development, built to follow the functionality and interaction design of [T3 Code](https://github.com/pingdotgg/t3code). The client uses NSH on GPUI, with TypeScript UI code and Rust components. Work toward T3 parity is ongoing.
 
+## Privacy changes in this fork
+
+Build from source to use these changes. The existing website downloads are upstream binaries.
+
+This client omits desktop power and idle sampling, activity reports and account hashes in connection URLs. The server omits resource history, local RPC tracing and OTLP ingestion, checks and export. Diagnostics retains local host information and log access. Process inspection and signaling are unavailable. Provider health and quota refreshes previously triggered by activity reports may require manual refresh.
+
+Connections to configured services, authentication records, local logs and on-demand load balancing still operate. Separate providers and remote servers have their own data policies.
+
 ## Development
 
 The current build workflow expects macOS, Rust, Python 3, Clang and the `nsh` CLI. See [CONTRIBUTING.md](CONTRIBUTING.md) for setup, checks and contribution guidance.
@@ -32,3 +40,9 @@ R3 Code builds on T3 Code, created by **T3 Tools Inc. and its contributors**. Up
 R3 Code is licensed component by component. Original code whose rights are held by Jason Kneen is offered under the [GNU Affero General Public License, version 3 only](LICENSE) (AGPL-3.0-only). Material derived from T3 Code in content or format — generated settings and theme data, the wire contracts, the localisation catalogs and the upstream icon sets — keeps its upstream MIT license and is listed path by path in [COMPONENT-LICENSES.md](COMPONENT-LICENSES.md). Vendored code and dependencies retain their own licenses and notices. [LICENSING.md](LICENSING.md) states the rules and the remaining review work; the app's license viewer separates R3, T3 Code and dependency notices.
 
 The [R3 privacy policy draft](R3_PRIVACY_POLICY_DRAFT.md) is not yet a published policy. [T3 Code's privacy policy](https://t3.codes/privacy-policy) is separate and applies according to its own terms.
+
+### Local development credentials
+
+The development launcher keeps pairing links out of console output. For a separate reference browser session, explicitly pass `--reference-ui` to `tools/run_local.py`. The additional pairing credential expires after ten minutes and its file is removed on normal shutdown. This change does not revoke previously issued credentials.
+
+For development speech recognition, use the bundled module or explicitly set `T3_SPEECH_MODULE` to a trusted module URL. The launcher no longer selects JavaScript from a neighboring T3 checkout.

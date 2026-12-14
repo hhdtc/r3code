@@ -31,7 +31,6 @@ pub struct Application {
     client_config: Value,
     settings: Arc<crate::settings::Settings>,
     storage_cleanup: Arc<crate::storage_cleanup::StorageCleanup>,
-    background_activity: Arc<crate::background_activity::ClientActivity>,
     launch_gates: Arc<std::sync::Mutex<HashMap<String, std::sync::Weak<tokio::sync::Mutex<()>>>>>,
     clones: Arc<crate::project_clone_tracker::Tracker>,
     source_signins: Arc<crate::source_control_signin::SignIns>,
@@ -53,12 +52,9 @@ pub struct Application {
     migration_lifecycle: tokio::sync::watch::Receiver<Option<Value>>,
     attachments_dir: std::path::PathBuf,
     secrets_dir: std::path::PathBuf,
-    trace_path: std::path::PathBuf,
     named_projects_root: std::path::PathBuf,
     review_guide_worktrees: std::path::PathBuf,
-    trace_writer: Option<Arc<crate::trace_writer::TraceWriter>>,
     terminals: Arc<crate::terminal::TerminalManager>,
-    resource_telemetry: Arc<crate::resource_telemetry::ResourceTelemetry>,
     triage: Arc<crate::triage::TriageService>,
     usage_service: crate::usage_service::UsageService,
     usage_limit_sources: crate::usage_limit_sources::UsageLimitSources,
@@ -94,7 +90,6 @@ impl Application {
             "storageCleanup",
             "storageCleanupRun",
             "databaseStorage",
-            "otlpEndpointCheck",
             "secretSourceCheck",
             "worktreesDirectory",
             "threadSnooze",
@@ -215,12 +210,7 @@ impl Application {
         );
         let usage_service = crate::usage_service::UsageService::new(paths.state_dir.clone());
         let usage_limit_sources = crate::usage_limit_sources::UsageLimitSources::new(settings.clone());
-        let background_activity = Arc::new(crate::background_activity::ClientActivity::default());
         let terminals = Arc::new(crate::terminal::TerminalManager::default());
-        let resource_telemetry = Arc::new(crate::resource_telemetry::ResourceTelemetry::new(
-            background_activity.clone(),
-            terminals.clone(),
-        ));
         Self {
             auth: auth.clone(),
             descriptor,
@@ -229,7 +219,6 @@ impl Application {
             client_config,
             settings,
             storage_cleanup,
-            background_activity,
             launch_gates: Arc::new(std::sync::Mutex::new(HashMap::new())),
             clones: crate::project_clone_tracker::Tracker::new(),
             source_signins: Arc::new(crate::source_control_signin::SignIns::default()),
@@ -269,12 +258,9 @@ impl Application {
             )),
             attachments_dir: paths.attachments_dir,
             secrets_dir: paths.secrets_dir,
-            trace_path: paths.server_trace_path,
             named_projects_root: paths.base_dir.join("projects"),
             review_guide_worktrees: paths.worktrees_dir.clone(),
-            trace_writer: None,
             terminals,
-            resource_telemetry,
             usage_service,
             usage_limit_sources,
             webhook_policy_block: None,
@@ -316,9 +302,7 @@ impl Application {
         self
     }
     pub fn start_background_services(&self) {
-        self.usage_limit_sources
-            .start_background_loop(self.background_activity.clone());
-        self.resource_telemetry.start_background_sampler();
+        self.usage_limit_sources.start_background_loop();
         if let Some(bus) = &self.event_bus {
             self.pull_request_refreshes.start_watch_sweep(bus.clone());
             crate::thread_settlement_service::ThreadSettlementService::new().start(
@@ -377,34 +361,13 @@ impl Application {
             env!("CARGO_PKG_VERSION"),
         ));
         self.secrets_dir = paths.secrets_dir.clone();
-        self.trace_path = paths.server_trace_path.clone();
         self.named_projects_root = paths.base_dir.join("projects");
         self.review_guide_worktrees = paths.worktrees_dir.clone();
-        match crate::trace_writer::TraceWriter::new(self.trace_path.clone()) {
-            Ok(writer) => {
-                let _ = writer.startup();
-                self.trace_writer = Some(Arc::new(writer));
-                self.client_config["observability"]["localTracingEnabled"] = json!(true);
-            }
-            Err(error) => eprintln!("Warning: could not initialize local tracing: {error}"),
-        }
         self.terminals = Arc::new(
             crate::terminal::TerminalManager::with_logs_dir(paths.terminal_logs_dir.clone())
                 .expect("failed to create terminal logs directory"),
         );
-        self.resource_telemetry = Arc::new(crate::resource_telemetry::ResourceTelemetry::new(
-            self.background_activity.clone(),
-            self.terminals.clone(),
-        ));
         self
-    }
-    pub fn resource_telemetry_handle(
-        &self,
-    ) -> Arc<crate::resource_telemetry::ResourceTelemetry> {
-        self.resource_telemetry.clone()
-    }
-    pub fn trace_writer_handle(&self) -> Option<Arc<crate::trace_writer::TraceWriter>> {
-        self.trace_writer.clone()
     }
     pub fn provider_cache_handle(&self) -> Arc<std::sync::Mutex<Option<Vec<Value>>>> {
         self.provider_cache.clone()
@@ -414,9 +377,6 @@ impl Application {
     }
     pub fn database_storage_handle(&self) -> Arc<crate::database_storage::DatabaseStorage> {
         self.database_storage.clone()
-    }
-    pub fn background_activity_handle(&self) -> Arc<crate::background_activity::ClientActivity> {
-        self.background_activity.clone()
     }
     pub fn storage_cleanup_handle(&self) -> Arc<crate::storage_cleanup::StorageCleanup> {
         self.storage_cleanup.clone()
@@ -988,19 +948,12 @@ impl RpcApplication for Application {
                     | "peerLinks.answerRequest"
                     | "cloud.getRelayClientStatus"
                     | "cloud.installRelayClient"
-                    | "server.getTraceDiagnostics"
                     | "server.getNpmRelease"
                     | "server.runStorageCleanup"
                     | "server.getStorageCleanupReport"
                     | "server.getDatabaseStorage"
                     | "server.reclaimDatabaseSpace"
                     | "server.getHostResources"
-                    | "server.getProcessDiagnostics"
-                    | "server.getProcessResourceHistory"
-                    | "server.getResourceTelemetryHistory"
-                    | "server.retryResourceTelemetry"
-                    | "server.signalProcess"
-                    | "subscribeResourceTelemetry"
                     | "server.getUsageSummary"
                     | "server.refreshUsageRates"
                     | "attachments.createUploadUrl"
@@ -1015,7 +968,6 @@ impl RpcApplication for Application {
                     | "scheduledTasks.rotateWebhookToken"
                     | "scheduledTasks.listWebhookDeliveries"
                     | "scheduledTasks.getWebhookDelivery"
-                    | "server.checkOtlpEndpoint"
                     | "projects.mutate"
                     | "projects.createNew"
                     | "projects.ensureScratch"
@@ -1051,7 +1003,6 @@ impl RpcApplication for Application {
                     | "sourceControl.appAccess"
                     | "sourceControl.starred"
                     | "sourceControl.star"
-                    | "server.reportClientActivity"
                     | "subscribeProjectClones"
                     | "projectClone.start"
                     | "projectClone.cancel"
@@ -1167,7 +1118,6 @@ impl RpcApplication for Application {
             self.descriptor["environmentId"].as_str().unwrap_or("")
         );
         let terminals = self.terminals.clone();
-        let resource_telemetry = self.resource_telemetry.clone();
         let triage = self.triage.clone();
         let repository_identities = self.repository_identities.clone();
         let sessions = self.sessions.clone();
@@ -1176,7 +1126,6 @@ impl RpcApplication for Application {
         let tailscale_serve_port = self.tailscale_serve_port;
         let settings = self.settings.clone();
         let storage_cleanup = self.storage_cleanup.clone();
-        let background_activity = self.background_activity.clone();
         let clones = self.clones.clone();
         let source_signins = self.source_signins.clone();
         let device_status = self.device_status.clone();
@@ -1189,20 +1138,11 @@ impl RpcApplication for Application {
         let published_themes = self.themes.clone();
         let secrets_dir = self.secrets_dir.clone();
         let environment_descriptor = self.descriptor.clone();
-        let trace_path = self.trace_path.clone();
         let named_projects_root = self.named_projects_root.clone();
-        let trace_backups = self
-            .trace_writer
-            .as_ref()
-            .map_or(10, |writer| writer.backups());
         let webhook_policy_block = self.webhook_policy_block.clone();
-        let trace_writer = self.trace_writer.clone();
         let usage_service = self.usage_service.clone();
         let usage_limit_sources = self.usage_limit_sources.clone();
         Box::pin(async move {
-            let start = trace_writer.as_ref().map(|writer| writer.start());
-            let trace_tag = request.tag.clone();
-            let result = async move {
             if request.tag == "server.getUsageSummary" {
                 let settings_snapshot = settings.snapshot();
                 return usage_service
@@ -1652,43 +1592,6 @@ impl RpcApplication for Application {
                 return tokio::task::spawn_blocking(move || crate::source_control_discovery::discover(&std::env::current_dir().unwrap_or_else(|_| std::path::PathBuf::from("/"))))
                     .await.map_err(|_| failure("Source control discovery failed"));
             }
-            if request.tag == "server.reportClientActivity" {
-                background_activity.report(&principal.session_id, &request.payload).map_err(|_| failure("Invalid RPC payload"))?;
-                if background_activity.start_scheduler() {
-                    let activity = Arc::downgrade(&background_activity);
-                    let weak_settings = Arc::downgrade(&settings);
-                    let weak_sessions = Arc::downgrade(&sessions);
-                    let weak_cache = Arc::downgrade(&provider_cache);
-                    let cwd = client_config["cwd"].as_str().unwrap_or("/").to_owned();
-                    tokio::spawn(async move {
-                        let mut tick = tokio::time::interval(std::time::Duration::from_secs(1));
-                        tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
-                        loop {
-                            tick.tick().await;
-                            let (Some(activity), Some(settings), Some(sessions), Some(cache)) = (activity.upgrade(), weak_settings.upgrade(), weak_sessions.upgrade(), weak_cache.upgrade()) else { break };
-                            let snapshot = settings.snapshot();
-                            let mut demands = activity.provider_demands(&snapshot);
-                            if demands.is_empty() { continue; }
-                            if demands.iter().any(|id| id == "*") {
-                                demands = snapshot["providerInstances"].as_object().map(|instances| instances.keys().cloned().collect()).unwrap_or_default();
-                                if !demands.iter().any(|id| id == "codex") { demands.push("codex".into()); }
-                            }
-                            let configured_ms = crate::background_activity::ClientActivity::provider_refresh_interval(&snapshot);
-                            if configured_ms == 0 { continue; }
-                            let deferred = sessions.kiro_deferred.lock().map(|v| v.clone()).unwrap_or_default();
-                            let due: Vec<String> = if let Ok(mut last) = sessions.last_provider_refresh.lock() {
-                                demands.into_iter().filter(|id| {
-                                    let interval = if deferred.contains(id) { 30_000 } else { configured_ms };
-                                    if last.get(id).is_none_or(|at| at.elapsed() >= std::time::Duration::from_millis(interval)) { last.insert(id.clone(), std::time::Instant::now()); true } else { false }
-                                }).collect()
-                            } else { Vec::new() };
-                            if due.is_empty() { continue; }
-                            let _ = refresh_selected_providers(&cwd, settings.path(), &sessions, &cache, due).await;
-                        }
-                    });
-                }
-                return Ok(Value::Null);
-            }
             if request.tag == "agentSessions.scan" {
                 let snapshot = settings.snapshot();
                 return tokio::task::spawn_blocking(move || {
@@ -1799,49 +1702,6 @@ impl RpcApplication for Application {
             if request.tag == "server.getNpmRelease" {
                 let spec = request.payload["spec"].as_str().ok_or_else(|| failure("Invalid RPC payload"))?;
                 return crate::npm_release::get(spec).await.map_err(|reason| RpcFailure::Fail(json!({"_tag":"ServerNpmReleaseError","reason":reason})));
-            }
-            if request.tag == "server.getTraceDiagnostics" {
-                return tokio::task::spawn_blocking(move || {
-                    crate::trace_diagnostics::read(&trace_path, trace_backups)
-                })
-                .await
-                .map_err(|_| failure("Trace diagnostics worker failed"));
-            }
-            if request.tag == "server.getResourceTelemetryHistory" {
-                let payload = request.payload.clone();
-                return tokio::task::spawn_blocking(move || {
-                    resource_telemetry.telemetry_history(&payload)
-                })
-                .await
-                .map_err(|_| failure("Resource telemetry worker failed"))?;
-            }
-            if request.tag == "server.retryResourceTelemetry" {
-                return tokio::task::spawn_blocking(move || Ok(resource_telemetry.retry()))
-                    .await
-                    .map_err(|_| failure("Resource telemetry worker failed"))?;
-            }
-            if request.tag == "server.getProcessDiagnostics" {
-                return tokio::task::spawn_blocking(move || {
-                    Ok(resource_telemetry.process_diagnostics())
-                })
-                .await
-                .map_err(|_| failure("Process diagnostics worker failed"))?;
-            }
-            if request.tag == "server.getProcessResourceHistory" {
-                let payload = request.payload.clone();
-                return tokio::task::spawn_blocking(move || {
-                    resource_telemetry.process_resource_history(&payload)
-                })
-                .await
-                .map_err(|_| failure("Process resource history worker failed"))?;
-            }
-            if request.tag == "server.signalProcess" {
-                let payload = request.payload.clone();
-                return tokio::task::spawn_blocking(move || {
-                    resource_telemetry.signal_process(&payload)
-                })
-                .await
-                .map_err(|_| failure("Process signal worker failed"))?;
             }
             if request.tag == "secrets.answerRequest" {
                 let bus = bus.ok_or_else(|| failure("Orchestration is unavailable"))?;
@@ -2000,11 +1860,6 @@ impl RpcApplication for Application {
                     crate::scheduled_tasks::delete(&mut db, id).map_err(task_error)?;
                     return Ok(json!({"id":id}));
                 }
-            }
-            if request.tag == "server.checkOtlpEndpoint" {
-                return crate::otlp_check::check(&request.payload)
-                    .await
-                    .map_err(|_| failure("Invalid RPC payload"));
             }
             if crate::terminal::TerminalManager::handles(&request.tag) {
                 if request.tag == "terminal.open" {
@@ -3947,13 +3802,6 @@ impl RpcApplication for Application {
                 return Ok(json!({"sequence":result.receipt.result_sequence}));
             }
             Err(failure("Unsupported or invalid orchestration command"))
-            }.await;
-            if let (Some(writer), Some(start)) = (trace_writer, start) {
-                if let Err(error) = writer.finish(&trace_tag, start, result.is_ok()) {
-                    eprintln!("Warning: could not write local trace: {error}");
-                }
-            }
-            result
         })
     }
     fn stream(
@@ -3976,9 +3824,6 @@ impl RpcApplication for Application {
                 });
                 return Some(rx);
             }
-        }
-        if request.tag == "subscribeResourceTelemetry" {
-            return Some(self.resource_telemetry.subscribe_stream());
         }
         if request.tag == "subscribeProjectClones" {
             let mut updates = self.clones.subscribe();
@@ -6157,26 +6002,11 @@ mod tests {
             .is_err());
     }
     #[tokio::test]
-    async fn trace_diagnostics_requires_scope_and_uses_runtime_path() {
-        let (mut app, mut principal) = setup();
-        let path = std::env::temp_dir().join(format!("trace-rpc-{}", uuid::Uuid::new_v4()));
-        app.trace_path = path.clone();
-        let req = request("server.getTraceDiagnostics", json!({}));
-        assert!(app.authorize(&principal, &req).is_err());
-        principal.scopes.push("diagnostics:read".into());
-        app.auth
-            .db
-            .lock()
-            .unwrap()
-            .execute(
-                "UPDATE auth_sessions SET scopes=?1 WHERE session_id='s'",
-                [json!(principal.scopes).to_string()],
-            )
-            .unwrap();
-        assert!(app.authorize(&principal, &req).is_ok());
-        let result = app.dispatch(principal, req).await.unwrap();
-        assert_eq!(result["traceFilePath"], path.to_string_lossy().as_ref());
-        assert_eq!(result["error"]["value"]["kind"], "trace-file-not-found");
+    async fn telemetry_methods_are_not_authorized() {
+        let (app, principal) = setup();
+        for tag in ["server.getTraceDiagnostics", "server.checkOtlpEndpoint", "subscribeResourceTelemetry", "server.reportClientActivity"] {
+            assert!(app.authorize(&principal, &request(tag, json!({}))).is_err());
+        }
     }
     #[tokio::test]
     async fn direct_endpoints_appear_in_config_and_subscription() {
@@ -6350,22 +6180,6 @@ mod tests {
             "/api/hooks/s/private-token"
         );
         assert!(!visible[0].to_string().contains("private-secret"));
-    }
-    #[tokio::test]
-    async fn otlp_check_requires_settings_scope() {
-        let (app, mut principal) = setup();
-        let probe = request(
-            "server.checkOtlpEndpoint",
-            json!({"signal":"logs","url":"http://127.0.0.1:1"}),
-        );
-        assert!(app.authorize(&principal, &probe).is_err());
-        principal.scopes.push("settings:write".into());
-        app.auth.db.lock().unwrap().execute("UPDATE auth_sessions SET scopes='[\"orchestration:read\",\"settings:write\"]' WHERE session_id='s'", []).unwrap();
-        assert!(app.authorize(&principal, &probe).is_ok());
-        assert_eq!(
-            app.dispatch(principal, probe).await.unwrap()["_tag"],
-            "Unreachable"
-        );
     }
     #[tokio::test]
     async fn probe_requires_live_session_and_scope() {

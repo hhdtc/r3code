@@ -11,7 +11,7 @@ const MAX_TRACKED_RPC_ACK_REQUESTS = 256;
 export interface SlowRpcAckRequest { requestId: string; startedAt: string; startedAtMs: number; tag: string; thresholdMs: number }
 
 // WS_METHODS the web leaves out: background reports and the sign-in wait, which lasts as long as the user takes on the forge.
-const UNTRACKED = new Set(["server.getUsageSummary", "server.reportClientActivity", "sourceControl.signInWait"]);
+const UNTRACKED = new Set(["server.getUsageSummary", "sourceControl.signInWait"]);
 const LONG_RUNNING = new Set(["server.updateProvider", "server.refreshProviders", "server.updateServer", "vcs.refreshStatus"]);
 
 export function shouldTrackRpcAck(method: string): boolean {

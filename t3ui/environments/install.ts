@@ -6,8 +6,6 @@ import { loadSavedEnvironments, savedEnvironments } from "../pages/settings/envi
 import { remoteShellRevision, setEnvironmentDescriptorCheck, setEnvironmentRelayRoute, syncEnvironments } from "./connectionManager";
 import { openRelaySocketUrl, type RelayConnectAnswer } from "../backend/relayRoute";
 import { connectRelayEnvironment, createDpopProof } from "../cloud/relayDiscovery";
-import { connectAuthState } from "../cloud/connectSession";
-import { setClientOwnerAccount } from "../backend/auth";
 import { requireConnectSession } from "../cloud/connectSession";
 import { installSshEnvironments } from "./sshSaved";
 import { installMissingThreadRoute } from "./missingThreadRoute";
@@ -32,8 +30,6 @@ export function installEnvironmentConnections() {
       createProof: createDpopProof,
     });
   });
-  // readClientOwnerParams: the signed-in T3 Connect account, hashed onto every socket URL.
-  setClientOwnerAccount(() => { const auth = connectAuthState(); return auth.status === "signed-in" ? auth.userId : null; });
   void loadSavedEnvironments();
   effect(() => {
     const primary = backendUrl();

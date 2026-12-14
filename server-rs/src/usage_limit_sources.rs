@@ -1,6 +1,5 @@
 //! Usage limit sources polling, CliproxyAPI client, and reset-credit redemption.
 
-use crate::background_activity::ClientActivity;
 use crate::settings::Settings;
 use chrono::{DateTime, Utc};
 use ring::digest::{Context as DigestContext, SHA1_FOR_LEGACY_USE_ONLY};
@@ -227,7 +226,7 @@ impl UsageLimitSources {
         Ok(result)
     }
 
-    pub fn start_background_loop(&self, background: Arc<ClientActivity>) {
+    pub fn start_background_loop(&self) {
         let initial = self.clone();
         tokio::spawn(async move {
             initial.refresh().await;
@@ -252,21 +251,6 @@ impl UsageLimitSources {
                         settings_watcher.refresh().await;
                     }
                     Err(tokio::sync::broadcast::error::RecvError::Closed) => break,
-                }
-            }
-        });
-
-        let periodic = self.clone();
-        tokio::spawn(async move {
-            loop {
-                let snapshot = periodic.settings.snapshot();
-                let wait_ms = ClientActivity::provider_refresh_interval(&snapshot).max(60_000);
-                tokio::time::sleep(Duration::from_millis(wait_ms)).await;
-                let latest = periodic.settings.snapshot();
-                if ClientActivity::provider_refresh_interval(&latest) > 0
-                    && background.has_provider_demand(&latest)
-                {
-                    periodic.refresh().await;
                 }
             }
         });

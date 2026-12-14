@@ -1,9 +1,9 @@
 // components/onboarding/WelcomePage.tsx: the first-run page for the one computer: its agents, then Start. The title, the
 // "Setting up <label>." line, the Agents band (found agents with their state, "Set up an agent" / "Add more agents" with the
-// rest), the footer ("Start without an agent" / "Set up one agent to start." / Start) and the telemetry notice carry the
+// rest), the footer ("Start without an agent" / "Set up one agent to start." / Start) carry the
 // web's copy. The Projects import band needs the history scan the web runs and the Phone band needs T3 Connect; neither
 // exists here, and the web draws neither without them.
-import { openUrl, Scroll, signal, Text, token, View } from "nsh";
+import { Scroll, signal, Text, token, View } from "nsh";
 import { allProjects, createThread, openSettings, providersLoaded, rawProviderRecords, refreshProviderStatuses, setProviderEnabled, startProviderInstall } from "../../store";
 import { serverEnvironment, serverManagedPolicy, serverSettings } from "../../pages/settings/settingsState";
 import { ProviderIconView } from "../../pages/settings/providers/ui";
@@ -56,7 +56,6 @@ import {
   type WelcomeSettings,
 } from "./welcomePage.logic";
 
-const PRIVACY_POLICY_URL = "https://t3.codes/privacy-policy";
 
 const providers = (): WelcomeProvider[] | null => (providersLoaded() ? rawProviderRecords().map(readWelcomeProvider).filter((item): item is WelcomeProvider => item !== null) : null);
 const settings = (): WelcomeSettings => serverSettings() as WelcomeSettings;
@@ -216,22 +215,6 @@ function AgentsSection() {
         onUseCliChange={(useCli) => { const provider = codexSetupProvider(); if (useCli && provider) openAgentTerminal(provider); }} /> : null}
       {agentTerminalSession() ? <AgentInstallTerminal onClose={() => { closeAgentTerminal(); void refreshProviderStatuses().catch(() => undefined); }} /> : null}
     </Section>
-  );
-}
-
-function TelemetryNotice() {
-  const off = () => {
-    const policy = serverManagedPolicy();
-    const limits = policy?.limits as { telemetry?: unknown } | undefined;
-    return limits?.telemetry === false && typeof policy?.organization === "string" ? `${policy.organization} turned off anonymous usage data.` : undefined;
-  };
-  return (
-    <View class="mt-auto pt-12">
-      <Text class="text-2xs text-muted-foreground-80">
-        {off() ?? "R3 Code collects anonymous usage data to improve the app."} {off() === undefined ? "To opt out, see the" : "See the"}{" "}
-        <Text class="text-2xs text-muted-foreground-80 underline" onPress={() => void openUrl(PRIVACY_POLICY_URL).catch(() => undefined)} accessibilityLabel="privacy policy" role="link">privacy policy</Text>.
-      </Text>
-    </View>
   );
 }
 
@@ -437,7 +420,6 @@ export function WelcomePage(props: { onDone: () => void }) {
               </View>
             </View>
           </View>
-          <TelemetryNotice />
         </View>
       </Scroll>
     </View>

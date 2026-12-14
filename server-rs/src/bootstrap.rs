@@ -14,18 +14,12 @@ struct Envelope {
     desktop_bootstrap_secret: Option<String>,
     tailscale_serve_enabled: bool,
     tailscale_serve_port: u16,
-    desktop_telemetry_fd: Option<i32>,
-    desktop_telemetry_control_fd: Option<i32>,
-    otlp_traces_url: Option<String>,
 }
 
 pub struct Bootstrap {
     pub config: ConfigInput,
     pub token: String,
     pub secret: Option<String>,
-    pub telemetry_fd: Option<i32>,
-    pub telemetry_control_fd: Option<i32>,
-    pub otlp_traces_url: Option<String>,
 }
 
 fn decode(line: &[u8]) -> Result<Bootstrap, &'static str> {
@@ -47,9 +41,6 @@ fn decode(line: &[u8]) -> Result<Bootstrap, &'static str> {
         },
         token: e.desktop_bootstrap_token,
         secret: e.desktop_bootstrap_secret,
-        telemetry_fd: e.desktop_telemetry_fd.filter(|fd| *fd > 0),
-        telemetry_control_fd: e.desktop_telemetry_control_fd.filter(|fd| *fd > 0),
-        otlp_traces_url: e.otlp_traces_url,
     })
 }
 

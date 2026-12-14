@@ -12,7 +12,7 @@ test("a brand-new workspace opens the Welcome page with its agents instead of th
   await expect(app.shows("label:Sign in: Codex")).toBe(false);
   await expect(app.shows("label:Set up: Codex")).toBe(true);
   await expect(app.texts()).toContain("Add more agents");
-  await expect(app.texts()).toContain("R3 Code collects anonymous usage data to improve the app. To opt out, see the privacy policy.");
+  await expect(app.texts()).not.toContain("R3 Code collects anonymous usage data to improve the app. To opt out, see the privacy policy.");
 });
 
 test("Turn on lives in the add-more grid, which Add more agents opens", async () => {

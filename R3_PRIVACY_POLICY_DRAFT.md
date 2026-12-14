@@ -8,7 +8,7 @@ When you connect a provider, remote environment, T3 Connect or another service, 
 
 The app can access files, microphone, camera, screen capture and other system resources when you choose a feature that uses them and macOS grants access. You can review or change operating-system permissions in macOS System Settings.
 
-Diagnostics, logs and exported telemetry may contain technical information and, depending on their contents and configuration, sensitive data. Review them before sharing. Connected environments can have their own logging, telemetry and retention settings.
+Diagnostics and logs may contain technical information and, depending on their contents and configuration, sensitive data. Review them before sharing. Connected environments can have their own logging, telemetry and retention settings.
 
 You can manage local settings and data through the app and your operating system, and account or remote data through the relevant service. Removing the app alone may not remove data held by connected services or all local application data.
 

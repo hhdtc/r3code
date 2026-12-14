@@ -31,7 +31,6 @@ from build_theme import BUILT_ENV, LauncherThemes, LiveThemeWatcher  # noqa: E40
 import server_exposure  # noqa: E402
 import codex_auth  # noqa: E402
 import desktop_browser_bridge  # noqa: E402
-import desktop_telemetry_relay  # noqa: E402
 
 APP_HOME = Path.home() / ".t3codegpui"
 # The Rust implementation of the server (server-rs/).
@@ -70,12 +69,19 @@ def private_directory(path: Path) -> None:
 
 
 def open_private_file(path: Path, flags: int):
-    fd = os.open(path, flags | getattr(os, "O_NOFOLLOW", 0), 0o600)
-    info = os.fstat(fd)
-    if not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid() or info.st_mode & 0o077:
+    # Validate the opened inode before modifying any existing contents.
+    fd = os.open(path, (flags & ~os.O_TRUNC) | os.O_NOFOLLOW | os.O_NONBLOCK, 0o600)
+    try:
+        info = os.fstat(fd)
+        if (not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid()
+                or info.st_nlink != 1 or info.st_mode & 0o077):
+            raise RuntimeError("An app-owned file is not private")
+        if flags & os.O_TRUNC:
+            os.ftruncate(fd, 0)
+        return fd
+    except BaseException:
         os.close(fd)
-        raise RuntimeError("An app-owned file is not private")
-    return fd
+        raise
 
 
 def write_bootstrap_file(path: Path, endpoint: str, token: str, *, overwrite: bool = False) -> None:
@@ -238,31 +244,23 @@ def server_environment(source, data_dir: Path) -> dict:
     return env
 
 
-def start_server(node: str | None, data_dir: Path, port: int, server_command: list | None = None, host: str = "127.0.0.1",
-                  telemetry_relay: "desktop_telemetry_relay.DesktopTelemetryRelay | None" = None):
+def start_server(node: str | None, data_dir: Path, port: int, server_command: list | None = None, host: str = "127.0.0.1"):
     env = server_environment(os.environ, data_dir)
     if LOGIN_SHELL_ENV is not None:
         apply_login_shell_environment(env, LOGIN_SHELL_ENV)
     # The app owns this state directory. Never inherit a development auth token.
     env.pop("T3CODE_DEV_AUTH_TOKEN", None)
-    if not env.get("T3_SPEECH_MODULE"):
-        speech_entry = ROOT.parent / "T3code/apps/server/node_modules/transcribe-cpp/dist/index.js"
-        if speech_entry.is_file():
-            env["T3_SPEECH_MODULE"] = speech_entry.resolve().as_uri()
     # Desktop browser bridge (tools/desktop_browser_bridge.py): the server's browser drives the app's native tabs
-    # over two extra fds named in a bootstrap envelope, as DesktopBackendManager spawns it. Host telemetry
-    # (tools/desktop_telemetry_relay.py) rides the same envelope with its own fd, independently of the browser
-    # bridge -- either, both or neither may be active for a given launch.
+    # over two extra fds named in a bootstrap envelope, as DesktopBackendManager spawns it.
     extra_args, pass_fds = [], ()
     events_fd = control_fd = None
     if BROWSER_BRIDGE is not None:
         events_fd, control_fd = BROWSER_BRIDGE.server_fds()
         extra_args = ["--mode", "web"]
-    telemetry_fd = telemetry_relay.fd_for_child if telemetry_relay is not None else None
-    if events_fd is not None or telemetry_fd is not None:
-        boot_fd = desktop_browser_bridge.bootstrap_pipe(port, host, events_fd, control_fd, telemetry_fd)
+    if events_fd is not None:
+        boot_fd = desktop_browser_bridge.bootstrap_pipe(port, host, events_fd, control_fd)
         env["T3CODE_BOOTSTRAP_FD"] = str(boot_fd)
-        pass_fds = tuple(fd for fd in (events_fd, control_fd, telemetry_fd, boot_fd) if fd is not None)
+        pass_fds = tuple(fd for fd in (events_fd, control_fd, boot_fd) if fd is not None)
     try:
         child = subprocess.Popen(
             [*(server_command or [str(SERVER_ENTRY)]), "serve", "--base-dir", str(data_dir), "--host", host, "--port", str(port), "--no-browser", *extra_args],
@@ -277,13 +275,9 @@ def start_server(node: str | None, data_dir: Path, port: int, server_command: li
     def read_output():
         assert child.stdout is not None
         for line in child.stdout:
-            if line.startswith(("Connection string: ", "Token: ", "Server listening at ")):
+            # Pairing URLs contain the native app's credential. Keep them off stdout.
+            if line.startswith(("Connection string: ", "Token: ", "Server listening at ", "Pairing URL: ")):
                 lines.put(line.strip())
-            elif line.startswith("Pairing URL: "):
-                lines.put(line.strip())
-                # The same server serves the original web UI: open this in a
-                # browser to compare it with the native window side by side.
-                print("Reference web UI: " + line.partition(": ")[2].strip(), flush=True)
 
     threading.Thread(target=read_output, daemon=True).start()
     try:
@@ -334,16 +328,16 @@ def mint_reference_pairing_token(node: str | None, data_dir: Path, server_comman
     env = server_environment(os.environ, data_dir)
     done = subprocess.run(
         [*(server_command or [str(SERVER_ENTRY)]), "auth", "pairing", "create",
-         "--base-dir", str(data_dir), "--ttl", "30d", "--label", "reference-ui", "--json"],
+         "--base-dir", str(data_dir), "--ttl", "10m", "--label", "reference-ui", "--json"],
         cwd=ROOT, env=env, capture_output=True, text=True,
     )
     if done.returncode != 0:
-        raise RuntimeError(f"Could not mint a reference pairing token: {done.stderr.strip()}")
+        raise RuntimeError("Could not mint a reference pairing token")
     try:
         payload = json.loads(done.stdout)
         credential = payload["credential"]
-    except (ValueError, KeyError) as exc:
-        raise RuntimeError("The minted pairing token response was not in the expected shape") from exc
+    except (ValueError, KeyError, TypeError):
+        raise RuntimeError("The minted pairing token response was not in the expected shape") from None
     if not isinstance(credential, str) or not credential:
         raise RuntimeError("The minted pairing token response had an empty credential")
     return credential
@@ -547,23 +541,6 @@ def launch_app(binary: Path, code_bundle: Path, env: dict, data_dir: Path):
 
 def host_running(binary) -> bool:
     return subprocess.run(["pgrep", "-f", "^" + re.escape(str(binary)) + " "], capture_output=True).returncode == 0
-
-
-def host_pid(app: subprocess.Popen, binary) -> int | None:
-    """The real host process id telemetry samples should be labeled with (`electronPid` in
-    `t3ui/desktop/hostTelemetry.ts`'s wire shape -- this launcher's own stand-in for the reference's Electron
-    main-process pid). A direct launch's `app` already IS the host, so `app.pid` is correct. A `launch_app`
-    launch (`open -n -W`) is not: `app.pid` is `/usr/bin/open`'s own pid, not the window's, so the host is found
-    the same way `host_running`/`stop_app` find it, by its own binary path. `None` when that search finds no
-    exactly-one match (not started yet, already exited, or -- extremely unlikely -- more than one match): the
-    caller then skips labeling the sample rather than mislabeling it with the wrong pid."""
-    if binary is None:
-        return app.pid
-    result = subprocess.run(["pgrep", "-f", "^" + re.escape(str(binary)) + " "], capture_output=True, text=True)
-    if result.returncode != 0:
-        return None
-    pids = [int(token) for token in result.stdout.split() if token.strip().isdigit()]
-    return pids[0] if len(pids) == 1 else None
 
 
 def stop_app(child, binary) -> None:
@@ -834,6 +811,8 @@ def parse_args(argv: list[str] | None = None, *, platform: str | None = None) ->
     parser.set_defaults(app_bundle=(platform if platform is not None else sys.platform) == "darwin")
     parser.add_argument("--ui-port", type=int, help="Hot-reload development port; defaults to an unused local port")
     parser.add_argument("--data-name", default="server", help="App-owned server data directory name")
+    parser.add_argument("--reference-ui", action="store_true",
+                        help="Issue an additional 10-minute pairing credential for reference UI testing")
     parser.add_argument("--entry", default="t3ui/App.tsx", help="NSH entry module")
     args = parser.parse_args(argv)
     if args.ui_port is not None and args.app_bundle:
@@ -882,6 +861,7 @@ def main() -> int:
     for sig in (signal.SIGTERM, signal.SIGHUP):
         previous_handlers[sig] = signal.signal(sig, terminate)
     try:
+        reference_token_path.unlink(missing_ok=True)  # discard stale launcher credentials under the lock
         port = persistent_server_port(data_dir)
         ui_port = None if args.app_bundle else args.ui_port if args.ui_port is not None else available_port()
         if ui_port is not None and (not 0 < ui_port < 65536 or ui_port == port):
@@ -918,11 +898,6 @@ def main() -> int:
         if not os.environ.get("T3GPUI_NO_BROWSER_BRIDGE") and bundled_app and desktop_browser_bridge.host_supports_bridge(bundled_app[0]):
             BROWSER_BRIDGE = desktop_browser_bridge.DesktopBrowserBridge(
                 desktop_browser_bridge.socket_path(args.data_name), os.environ.get("T3GPUI_BRIDGE_LOG"))
-        # Host telemetry relay (tools/desktop_telemetry_relay.py): a fresh pipe per (re)start, since the read end
-        # is handed to a specific child and cannot outlive it. `current_telemetry` is a mutable cell the main
-        # loop's sample-forwarding tick (below) reads, the same shape as `current_host`.
-        telemetry_enabled = not os.environ.get("T3GPUI_NO_TELEMETRY_RELAY")
-        current_telemetry: dict[str, Any] = {"value": None}
 
         # H1: the server is supervised, not just spawned once. `current_host`
         # is a mutable cell so a later network-exposure change (below) can rebind without recreating
@@ -933,18 +908,7 @@ def main() -> int:
         current_host = {"value": server_exposure.bind_host(exposure)}
 
         def start_backend():
-            relay = desktop_telemetry_relay.DesktopTelemetryRelay() if telemetry_enabled else None
-            try:
-                result = start_server(node, data_dir, port, server_command, current_host["value"], relay)
-            except Exception:
-                if relay is not None:
-                    relay.close()
-                raise
-            old = current_telemetry["value"]
-            current_telemetry["value"] = relay
-            if old is not None:
-                old.close()
-            return result
+            return start_server(node, data_dir, port, server_command, current_host["value"])
 
         bootstrap_issued = {"done": False, "endpoint": None, "token": None}
 
@@ -966,9 +930,8 @@ def main() -> int:
             exposure_files.write_state(server_exposure.resolve_state(exposure, port, server_exposure.interface_addresses(), server_exposure.tailscale_status()), result)
         publish_exposure()
         (bootstrap_dir / "relaunch-request.json").unlink(missing_ok=True)  # a stale request must not loop a fresh launch
-        # A fresh, independent credential every launcher start: never the native app's own
-        # bootstrap token, and never reused past this process (a restart mints another one).
-        write_reference_token_file(reference_token_path, mint_reference_pairing_token(node, data_dir, server_command))
+        if args.reference_ui:
+            write_reference_token_file(reference_token_path, mint_reference_pairing_token(node, data_dir, server_command))
         env = os.environ.copy()
         env["T3GPUI_BOOTSTRAP_FILE"] = str(bootstrap_path)
         env["T3GPUI_LAUNCHER_HANDLES_RELAUNCH"] = "1"
@@ -1025,17 +988,6 @@ def main() -> int:
                 app = start_app()
             for handoff in codex_auth.take_requests(bootstrap_dir):
                 codex_auth.receive(handoff)
-            # t3ui/desktop/hostTelemetry.ts's publisher drops a sample file beside the bootstrap file; forward it
-            # into whichever relay the current server was started with (None before the first start, or briefly
-            # during a restart -- the sample is simply dropped, same as a missed tick elsewhere in this loop).
-            telemetry_sample = desktop_telemetry_relay.take_sample(bootstrap_dir)
-            if telemetry_sample is not None and current_telemetry["value"] is not None:
-                # H: `electronPid` must label the window host, not this launcher script (os.getpid() was
-                # always wrong here -- it named the launcher, which Diagnostics then showed as the "Electron"
-                # process). `app_binary` is None for a direct launch, where `app.pid` already is the host.
-                pid = host_pid(app, app_binary)
-                if pid is not None:
-                    current_telemetry["value"].forward(telemetry_sample, pid)
             # t3ui/desktop/relaunchRequest.ts: a window-only restart (local-environment toggle, startup-recovery
             # retry); the server is untouched, so the one-shot bootstrap file is re-issued for the new window.
             relaunch_file = bootstrap_dir / "relaunch-request.json"
@@ -1122,7 +1074,10 @@ def main() -> int:
         if supervisor is not None:
             supervisor.stop()
         try:
-            bootstrap_path.unlink(missing_ok=True)
+            try:
+                bootstrap_path.unlink(missing_ok=True)
+            finally:
+                reference_token_path.unlink(missing_ok=True)
         finally:
             os.close(lock_fd)
             for sig, handler in previous_handlers.items():

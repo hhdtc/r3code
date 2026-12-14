@@ -241,9 +241,6 @@ fn run(args: Vec<String>) -> Result<(), (u8, String)> {
     if let Some(bootstrap) = bootstrap {
         config.desktop_bootstrap_token = Some(bootstrap.token);
         config.desktop_bootstrap_secret = bootstrap.secret;
-        config.desktop_telemetry_fd = bootstrap.telemetry_fd;
-        config.desktop_telemetry_control_fd = bootstrap.telemetry_control_fd;
-        config.desktop_otlp_traces_url = bootstrap.otlp_traces_url;
     }
     let warning = config
         .paths

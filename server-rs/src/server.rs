@@ -424,15 +424,6 @@ pub async fn serve(
             crate::cloud_connector::restore_and_register(weak, address).await;
         });
     }
-    app.resource_telemetry_handle().set_mode(config.mode);
-    if let Some(fd) = config.desktop_telemetry_fd {
-        app.background_activity_handle()
-            .start_desktop_telemetry(fd, sessions.clone());
-    }
-    if let Some(fd) = config.desktop_telemetry_control_fd {
-        crate::background_activity::start_desktop_control(fd, app.settings_handle());
-    }
-    let trace_writer = app.trace_writer_handle();
     let storage_cleanup_task = app.storage_cleanup_handle().start();
     let database_storage_task = app.database_storage_handle().start();
     let delegated_settings = app.settings_handle();
@@ -483,8 +474,6 @@ pub async fn serve(
             &config.paths.state_dir,
         )),
     };
-    let mut otlp = crate::otlp_http::ExportConfig::from_environment(&app.settings_handle().private_snapshot(), config.desktop_otlp_traces_url.as_deref());
-    otlp.trace_writer = trace_writer.clone();
     let mcp_db = Arc::new(Mutex::new(database::open_writer(&config.paths.db_path)?));
     let oauth_state = Arc::new(crate::mcp_oauth_http::OAuthHttpState {
         oauth: crate::mcp_oauth::McpOAuth::new(auth.signing_key),
@@ -497,7 +486,7 @@ pub async fn serve(
     let mcp_auth = Some(auth.clone());
     let (review_guide_runs, review_guide_worktrees) = app.review_guide_handles();
     app.start_background_services();
-    let router = http_server::router_with_auth_and_otlp(app, auth, otlp)
+    let router = http_server::router_with_auth(app, auth)
         .merge(crate::voice_http::router(voice_state))
         .merge(crate::mcp_oauth_http::router(oauth_state))
         .merge(crate::mcp_http::router_with_guides(
@@ -600,11 +589,6 @@ pub async fn serve(
         .with_graceful_shutdown(ending)
         .await
     };
-    if let Some(writer) = trace_writer {
-        if let Err(error) = writer.flush(std::time::Duration::from_secs(2)).await {
-            eprintln!("Warning: could not flush local traces during shutdown: {error}");
-        }
-    }
     if let Some(task) = tailscale_task {
         task.abort();
         let _ = task.await;
@@ -712,8 +696,7 @@ mod tests {
         stop.send(()).unwrap();
         server.await.unwrap().unwrap();
         assert!(!state_path.exists());
-        let traces = std::fs::read_to_string(trace_path).unwrap();
-        assert!(traces.contains("server.startup"));
+        assert!(!trace_path.exists());
         std::fs::remove_dir_all(root).unwrap();
     }
 }

@@ -252,7 +252,7 @@ test("Die defect payloads unwrap defect.message instead of falling back to Reque
   const socket = new FakeSocket();
   const client = new BackendClient(() => {}, async () => socket);
   await client.connect("ws://test");
-  const pending = client.request("server.getResourceTelemetryHistory", {}).catch((e: Error) => e.message);
+  const pending = client.request("server.getConfig", {}).catch((e: Error) => e.message);
   socket.frame({
     _tag: "Exit",
     requestId: "1",

@@ -1,19 +1,4 @@
-import { platform } from "nsh";
 import { record } from "./client";
-
-export function clientOsName(os: string | undefined): string | null {
-  switch (os) {
-    case "macos": return "macOS";
-    case "windows": return "Windows";
-    case "linux": return "Linux";
-    default: return null;
-  }
-}
-
-function clientOsField(): Record<string, string> {
-  const name = clientOsName(platform?.os);
-  return name ? { client_os: name } : {};
-}
 
 function httpBase(socketUrl: string): string {
   const url = new URL(socketUrl);
@@ -31,10 +16,6 @@ export async function exchangePairingToken(socketUrl: string, credential: string
     subject_token: credential,
     subject_token_type: "urn:t3:params:oauth:token-type:environment-bootstrap",
     requested_token_type: "urn:ietf:params:oauth:token-type:access_token",
-    client_label: "T3 Code GPUI",
-    client_device_type: "desktop",
-    // clientMetadataTokenExchangeFields: the OS, unless unknown/other (clientOsFromElectronPlatform names).
-    ...clientOsField(),
   });
   const response = await fetch(`${httpBase(socketUrl)}/oauth/token`, {
     method: "POST", headers: { "content-type": "application/x-www-form-urlencoded" }, body: body.toString(),
@@ -112,31 +93,10 @@ export async function issueSocketUrl(socketUrl: string, bearer: string): Promise
   const url = new URL(socketUrl);
   url.searchParams.set("wsTicket", result.ticket);
   appendClientSocketParams(url);
-  await appendClientOwnerParams(url);
   return url.toString();
 }
 
-/** Set by cloud/connectSession wiring: the signed-in T3 Connect account id, or null. */
-let connectAccountId: () => string | null = () => null;
-export function setClientOwnerAccount(read: () => string | null) { connectAccountId = read; }
-/** shared/telemetryId.ts hashTelemetryId: lowercase hex SHA-256. */
-async function hashTelemetryId(value: string): Promise<string> {
-  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(value));
-  return [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, "0")).join("");
-}
-/**
- * authorization/remote.ts readClientOwnerParams: `clientOwner` is the hashed T3 Connect account (only the hash leaves).
- * `clientDevice` (the analytics device id) is not sent: this client keeps no analytics device id.
- */
-export async function appendClientOwnerParams(url: URL) {
-  const account = connectAccountId();
-  if (account) url.searchParams.set("clientOwner", await hashTelemetryId(account));
-}
-
-/**
- * connection/compatibility.ts appendOrchestrationProtocol (protocol 2, clientCapabilities=settingsSecretReferences) and authorization/remote.ts appendClientConnectionParams
- * (clientSurface, clientDeviceType, clientOs), on every socket URL this client opens.
- */
+/** Negotiate protocol support without sending device metadata. */
 export function appendClientSocketParams(url: URL) {
   url.searchParams.set("orchestrationProtocol", "2");
   // packages/shared socketFrameParts.ts: without frameParts the server sends each RPC
@@ -145,10 +105,6 @@ export function appendClientSocketParams(url: URL) {
   // settingsSecretReferences: settings secret references arrive as { provider, reference } (pages/settings/secretSource.ts,
   // SecretSourceInput.tsx) instead of being redacted.
   url.searchParams.set("clientCapabilities", "settingsSecretReferences");
-  url.searchParams.set("clientSurface", "desktop");
-  url.searchParams.set("clientDeviceType", "desktop");
-  const os = clientOsName(platform?.os);
-  if (os) url.searchParams.set("clientOs", os);
 }
 
 /** The environment's HTTP errors (contracts environmentHttp.ts) carry a `traceId` in their JSON body; it is kept on the

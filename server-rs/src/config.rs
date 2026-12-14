@@ -40,9 +40,6 @@ pub struct ResolvedConfig {
     pub tailscale_port: u16,
     pub desktop_bootstrap_token: Option<String>,
     pub desktop_bootstrap_secret: Option<String>,
-    pub desktop_telemetry_fd: Option<i32>,
-    pub desktop_telemetry_control_fd: Option<i32>,
-    pub desktop_otlp_traces_url: Option<String>,
 }
 
 /// Resolve CLI > environment > desktop bootstrap > defaults. The caller must
@@ -141,9 +138,6 @@ pub fn resolve(
         tailscale_port,
         desktop_bootstrap_token: None,
         desktop_bootstrap_secret: None,
-        desktop_telemetry_fd: None,
-        desktop_telemetry_control_fd: None,
-        desktop_otlp_traces_url: None,
         dev_url,
     })
 }
