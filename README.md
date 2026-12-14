@@ -2,6 +2,14 @@
 
 R3 Code is a native macOS client for agent-assisted development, built to follow the functionality and interaction design of [T3 Code](https://github.com/pingdotgg/t3code). The client uses NSH on GPUI, with TypeScript UI code and Rust components. Work toward T3 parity is ongoing.
 
+## Privacy changes in this fork
+
+Build from source to use these changes. The existing website downloads are upstream binaries.
+
+This client omits desktop power and idle sampling, activity reports and account hashes in connection URLs. The server omits resource history, local RPC tracing and OTLP ingestion, checks and export. Diagnostics retains local host information and log access. Process inspection and signaling are unavailable. Provider health and quota refreshes previously triggered by activity reports may require manual refresh.
+
+Connections to configured services, authentication records, local logs and on-demand load balancing still operate. Separate providers and remote servers have their own data policies.
+
 ## Development
 
 The current build workflow expects macOS, Rust, Python 3, Clang and the `nsh` CLI. See [CONTRIBUTING.md](CONTRIBUTING.md) for setup, checks and contribution guidance.

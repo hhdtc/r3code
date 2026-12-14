@@ -131,11 +131,6 @@
   "reviewGuideInstructions": "",
   "pullRequestMergeMethod": null,
   "providerInstances": {},
-  "observability": {
-    "otlpTracesUrl": "",
-    "otlpMetricsUrl": "",
-    "otlpLogsUrl": ""
-  },
   "sourceControlHosts": {},
   "offeredSourceControlProviders": {},
   "usageLimitSources": {},

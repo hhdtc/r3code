@@ -40,17 +40,10 @@ pub const RPC_REQUIRED_SCOPES: &[(&str, &str)] = &[
     ("peerLinks.answerRequest", "access:write"),
     ("peerLinks.link", "access:write"),
     ("peerLinks.unlink", "access:write"),
-    ("server.getProcessDiagnostics", "diagnostics:read"),
-    ("server.getProcessResourceHistory", "diagnostics:read"),
-    ("server.getResourceTelemetryHistory", "diagnostics:read"),
-    ("server.getTraceDiagnostics", "diagnostics:read"),
     ("server.getUsageSummary", "diagnostics:read"),
     ("server.refreshUsageRates", "diagnostics:read"),
-    ("server.retryResourceTelemetry", "diagnostics:read"),
-    ("subscribeResourceTelemetry", "diagnostics:read"),
     ("server.commitDesktopUpdate", "environment:maintain"),
     ("server.reclaimDatabaseSpace", "environment:maintain"),
-    ("server.signalProcess", "environment:maintain"),
     ("server.updateServer", "environment:maintain"),
     ("server.updateServerWithProgress", "environment:maintain"),
     ("filesystem.browse", "filesystem:read"),
@@ -186,7 +179,6 @@ pub const RPC_REQUIRED_SCOPES: &[(&str, &str)] = &[
     ("server.listAcpRegistrySessions", "orchestration:read"),
     ("server.probe", "orchestration:read"),
     ("server.refreshProviders", "orchestration:read"),
-    ("server.reportClientActivity", "orchestration:read"),
     ("server.searchAcpRegistry", "orchestration:read"),
     ("sourceControl.appAccess", "orchestration:read"),
     ("sourceControl.lookupRepository", "orchestration:read"),
@@ -242,7 +234,6 @@ pub const RPC_REQUIRED_SCOPES: &[(&str, &str)] = &[
     ("device.testHost", "settings:write"),
     ("issueTrackers.bindProject", "settings:write"),
     ("issueTrackers.connect", "settings:write"),
-    ("server.checkOtlpEndpoint", "settings:write"),
     ("server.checkSecretSource", "settings:write"),
     ("server.listTextGeneratorModels", "settings:write"),
     ("server.removeKeybinding", "settings:write"),
@@ -495,7 +486,6 @@ pub fn required_scopes_for_rpc(
                         == Some("app-path"));
             Ok(vec![if needs_files { "filesystem:read" } else { base }])
         }
-        "server.retryResourceTelemetry" => Ok(vec!["environment:maintain", "diagnostics:read"]),
         "git.preparePullRequestThread" => {
             let data = object()?;
             let mut required = vec![base];
@@ -703,7 +693,6 @@ mod tests {
             vec!["filesystem:read"]
         );
         assert_eq!(
-            required_scopes_for_rpc("server.retryResourceTelemetry", &json!({})).unwrap(),
             vec!["environment:maintain", "diagnostics:read"]
         );
         assert_eq!(

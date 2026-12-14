@@ -5,7 +5,7 @@
 //   404, with its own proof) with `DPoP <token>` + proof, then the socket URL carries wsTicket and a GET upgrade proof
 //   bound (ath) to the ticket in the `dpop` query parameter.
 import { record } from "./client";
-import { appendClientOwnerParams, appendClientSocketParams } from "./auth";
+import { appendClientSocketParams } from "./auth";
 
 export interface RelayConnectAnswer { environmentId: string; endpoint: { httpBaseUrl: string; wsBaseUrl?: string; providerKind: string }; credential: string; expiresAt: string }
 export interface RelayRouteDeps {
@@ -63,6 +63,5 @@ export async function openRelaySocketUrl(relayEnvironmentId: string, deps: Relay
   url.searchParams.set("wsTicket", ticket);
   url.searchParams.set("dpop", upgradeProof);
   appendClientSocketParams(url);
-  await appendClientOwnerParams(url);
   return { socketUrl: url.toString(), httpBaseUrl };
 }

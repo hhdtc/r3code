@@ -31,8 +31,6 @@ unicode-segmentation = "1"
 chrono = { version = "0.4", default-features = false, features = ["std", "clock"] }
 iana-time-zone = "0.1"
 percent-encoding = "2"
-prost = "0.14"
-opentelemetry-proto = { version = "0.33", default-features = false, features = ["gen-tonic-messages", "trace", "with-serde"] }
 mime_guess = "2"
 p256 = { version = "0.13", features = ["ecdsa"] }
 tower-http = { version = "0.6", features = ["compression-gzip", "compression-deflate", "compression-br", "cors"] }

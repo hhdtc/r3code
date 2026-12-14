@@ -264,11 +264,7 @@ pub fn router_with_auth<A: RpcApplication>(
     app: Arc<A>,
     auth: Arc<crate::auth_http::AuthHttpState>,
 ) -> Router {
-    router_with_auth_and_otlp(app, auth, crate::otlp_http::ExportConfig::default())
-}
-
-pub fn router_with_auth_and_otlp<A: RpcApplication>(app: Arc<A>, auth: Arc<crate::auth_http::AuthHttpState>, export: crate::otlp_http::ExportConfig) -> Router {
-    router(app).merge(crate::auth_http::router(auth.clone())).merge(crate::otlp_http::router(auth, export))
+    router(app).merge(crate::auth_http::router(auth))
 }
 
 /// Serve until `shutdown` resolves. Existing connections are closed by the

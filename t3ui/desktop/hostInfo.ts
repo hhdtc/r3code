@@ -1,7 +1,7 @@
 // Static host identity for the Diagnostics "Host" panel: the macOS version/build the reference's Electron
 // (`os.release()` + Electron/Chrome/V8 versions) shows, ported to this NSH host. NSH's own `os` module gives
 // `platform()`/`arch()` (Rust's spellings: "macos"/"aarch64") but no OS release string, so that one field is
-// sampled through `sw_vers` the same way hostTelemetry.ts samples `pmset`/`ioreg` — granted in nsh.json's
+// sampled through `sw_vers` — granted in nsh.json's
 // `process.execute` allowlist, run through desktop/runtime.ts so tests never shell out for real.
 import { arch } from "os";
 import { desktop } from "./runtime";
@@ -24,7 +24,7 @@ export function parseSwVersLine(output: string): string | null {
 }
 
 /** Runs `sw_vers -productVersion` / `-buildVersion` (macOS only; any failure, or a non-macOS host, degrades both
- * fields to `null` rather than failing the whole sample — same contract as hostTelemetry.ts's `sampleHostPower`). */
+ * fields to `null` rather than failing the whole sample). */
 export async function sampleHostIdentity(): Promise<HostIdentity> {
   const runtime = desktop();
   const isMacos = runtime.os() === "macos";
